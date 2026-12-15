@@ -481,15 +481,17 @@ let dia=hoje();setInterval(()=>{if(hoje()!==dia){dia=hoje();render()}},60000);
 const API=window.INFRA_API||'';let SE5=null;try{SE5=JSON.parse(localStorage.getItem('infra_er09_sessao')||'null')}catch(_){}
 const guardaS=s=>{SE5=s;try{s?localStorage.setItem('infra_er09_sessao',JSON.stringify(s)):localStorage.removeItem('infra_er09_sessao')}catch(_){}};
 async function api(acao,d){if(!API||/COLE_AQUI/.test(API)){const e=new Error('Endereço da API não configurado no arquivo config.js.');e.code='cfg';throw e}
- let j;try{const r=await fetch(API,{method:'POST',body:JSON.stringify({acao,token:SE5&&SE5.token,...d})});j=await r.json()}catch(_){const e=new Error('Sem conexão com o servidor. Confira a internet.');e.code='unavailable';throw e}
+ let tx;try{const r=await fetch(API,{method:'POST',body:JSON.stringify({acao,token:SE5&&SE5.token,...d}),cache:'no-store'});tx=await r.text()}catch(_){const e=new Error('Sem conexão com o servidor do Google. Confira a internet e a URL no config.js.');e.code='unavailable';throw e}
+ let j;try{j=JSON.parse(tx)}catch(_){const e=new Error('O Apps Script respondeu com uma página em vez de dados: '+tx.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160));e.code='unavailable';throw e}
  if(j.erro){const e=new Error(j.erro);e.code=j.code==='perm'?'invalid_argument':j.code;if(j.code==='auth')sair(j.erro);throw e}return j}
 function mkDb(){const subs={atividades:[],entregas:[]};let C={atividades:{},entregas:{}},ok=false;
  const snap=c=>({docs:Object.entries(C[c]).map(([id,d])=>({id,exists:true,data:()=>d})),metadata:{fromCache:false}});
  const emite=()=>{for(const c in subs)subs[c].forEach(f=>f(snap(c)))};
- let fila=0;const pull=async()=>{if(fila)return;try{const r=await api('listar');if(fila)return;C={atividades:r.atividades||{},entregas:r.entregas||{}};ok=true;emite();if(r.usuario)perfil(r.usuario)}catch(e){if(e.code!=='auth')console.warn(e.message)}};
+ let fila=0;const pull=async()=>{if(fila)return;try{const r=await api('listar');if(fila)return;C={atividades:r.atividades||{},entregas:r.entregas||{}};ok=true;if(r.usuario)perfil(r.usuario);try{emite()}catch(e){console.error(e);falhou('Erro ao montar o painel: '+e.message)}}catch(e){if(e.code!=='auth'){console.warn(e.message);if(!ok)falhou(e.message)}}};
  const op=(c,id,o,data)=>{fila++;return api('gravar',{col:c,id,op:o,data}).then(r=>{C[c][id]=r.doc}).finally(()=>{fila--})};
  setInterval(()=>{if(!document.hidden)pull()},30000);addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
  return{pull,collection:c=>({onSnapshot(f){subs[c].push(f);if(ok)f(snap(c));return()=>{}}}),doc:p=>{const[c,id]=p.split('/');return{set:d=>op(c,id,'set',d),update:d=>op(c,id,'update',d)}}}}
+function falhou(m){const f=$('#frase');f.textContent='Não foi possível carregar os dados. '+m+' ';const b=document.createElement('button');b.className='btn';b.style.cssText='margin-left:8px;min-height:34px;padding:4px 12px';b.textContent='Tentar de novo';b.onclick=()=>{f.textContent='Carregando os dados do painel.';db&&db.pull()};f.append(b)}
 function perfil(u){SE5={...SE5,...u};guardaS(SE5);uid=u.usuario;ro=u.perfil==='visualizador';$('#um').hidden=false;$('#unm').textContent=u.nome||u.usuario;$('#uav').textContent=ini(u.nome||u.usuario);$('#uadm').hidden=u.perfil!=='admin';document.body.classList.toggle('ro',ro)}
 function sair(msg){guardaS(null);$('#lg0').hidden=false;$('#le').hidden=!msg;$('#le').textContent=msg||'';$('#um').hidden=true;setTimeout(()=>$('#lu').focus(),50)}
 async function inicia(){$('#lg0').hidden=true;perfil(SE5);if(!db){db=mkDb();const ouve=(col,k,set)=>db.collection(col).onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]={...d.data(),id:d.id});set(o);live[k]=true;render()});ouve('atividades','a',o=>A=o);ouve('entregas','e',o=>E=o)}
